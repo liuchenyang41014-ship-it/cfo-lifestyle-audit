@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CFO 生活审计局 | 个人财务MRI系统</title>
+    <!-- 核心库 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- 字体优化 -->
+    <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: { 'brand': '#2563EB', 'dark': '#0F172A', 'paper': '#F8FAFC' },
+                    fontFamily: { sans: ['Noto Sans SC', 'sans-serif'], mono: ['Space Mono', 'monospace'] }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #F1F5F9; }
+        .audit-card { background: white; border: 1px solid #E2E8F0; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); transition: all 0.3s; }
+        .receipt-style {
+            background-image: radial-gradient(#CBD5E1 1px, transparent 1px);
+            background-size: 8px 8px;
+            position: relative;
+        }
+        .receipt-style::before {
+            content: ""; position: absolute; top: -5px; left: 0; right: 0; height: 10px;
+            background: linear-gradient(135deg, transparent 5px, white 5px) 0 0, linear-gradient(225deg, transparent 5px, white 5px) 0 0;
+            background-size: 20px 20px;
+        }
+    </style>
+</head>
+<body class="text-slate-800 min-h-screen p-4 md:p-8">
+
+    <!-- Navbar / Branding -->
+    <nav class="max-w-5xl mx-auto mb-8 flex flex-col md:flex-row justify-between items-center gap-4 animate-fade-in">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 bg-black text-white rounded-lg flex items-center justify-center font-bold font-mono text-xl">C</div>
+            <div>
+                <h1 class="text-xl font-bold tracking-tight">CFO Lifestyle Audit™</h1>
+                <div class="flex items-center gap-1 text-xs text-green-600 font-medium">
+                    <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/></svg>
+                    纯本地运行 · 数据不上传
+                </div>
+            </div>
+        </div>
+        <div class="flex gap-2">
+            <button onclick="loadDemo()" class="px-4 py-2 bg-white border border-gray-200 text-sm font-medium rounded-full hover:bg-gray-50 transition shadow-sm">
+                🎲 加载演示数据
+            </button>
+            <a href="https://github.com" target="_blank" class="px-4 py-2 bg-black text-white text-sm font-medium rounded-full hover:bg-gray-800 transition shadow-lg">
+                分享工具
+            </a>
+        </div>
+    </nav>
+
+    <!-- Upload Hero Section -->
+    <div id="upload-section" class="max-w-2xl mx-auto text-center mt-10 mb-20 transition-all duration-500">
+        <div id="drop-zone" class="bg-white border-2 border-dashed border-slate-300 rounded-3xl p-10 cursor-pointer hover:border-blue-500 hover:bg-blue-50/50 transition group relative overflow-hidden">
+            <div class="relative z-10">
+                <div class="text-5xl mb-4 group-hover:scale-110 transition duration-300">📂</div>
+                <h2 class="text-xl font-bold text-slate-900 mb-2">点击或拖入账单文件</h2>
+                <p class="text-slate-500 text-sm mb-6">支持 支付宝(.csv) / 微信(.pdf) / 微信(.csv)</p>
+                <div class="flex justify-center gap-2 text-xs text-slate-400">
+                    <span class="bg-slate-100 px-2 py-1 rounded">🔒 隐私保护</span>
+                    <span class="bg-slate-100 px-2 py-1 rounded">⚡️ 极速解析</span>
+                </div>
+            </div>
+            <input type="file" id="fileInput" accept=".csv,.pdf" class="hidden">
+        </div>
+        <p class="mt-6 text-xs text-slate-400">推荐使用 PC/Mac 端浏览器访问以获得最佳体验</p>
+    </div>
+
+    <!-- Dashboard (Hidden by default) -->
+    <div id="dashboard" class="hidden max-w-5xl mx-auto pb-20 space-y-8">
+        
+        <!-- Status Bar -->
+        <div class="flex justify-between items-end border-b border-slate-200 pb-2">
+            <div>
+                <div class="text-xs text-slate-400 uppercase tracking-wider">Audit Report</div>
+                <div class="font-mono text-sm text-slate-600" id="reportDate">2026.01.02</div>
+            </div>
+            <button onclick="window.print()" class="text-xs text-blue-600 hover:underline font-medium print:hidden">
+                🖨️ 打印/保存为PDF
+            </button>
+        </div>
+
+        <!-- Section 1: The Latte Ticket (Social Share Friendly) -->
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-8">
+            <div class="md:col-span-4">
+                <div class="bg-white p-6 shadow-xl rounded-sm receipt-style transform rotate-[-1deg] hover:rotate-0 transition duration-500">
+                    <div class="text-center border-b-2 border-dashed border-slate-200 pb-4 mb-4">
+                        <div class="text-2xl font-black text-slate-900 uppercase">DOPAMINE TAX</div>
+                        <div class="text-[10px] text-slate-400 tracking-[0.2em] uppercase mt-1">Latte Factor Receipt</div>
+                    </div>
+                    
+                    <div class="text-center mb-6">
+                        <div class="text-xs text-slate-500 mb-1">Total Spent</div>
+                        <div class="text-4xl font-black text-red-600 font-mono">¥<span id="coffeeTotal">0</span></div>
+                    </div>
+
+                    <div class="space-y-3 font-mono text-xs" id="coffeeList">
+                        <!-- JS Injected -->
+                    </div>
+
+                    <div class="mt-6 pt-4 border-t-2 border-dashed border-slate-200 text-center">
+                        <div class="text-xs font-bold text-slate-800">Equivalent To</div>
+                        <div class="text-lg font-bold text-slate-900 mt-1"><span id="coffeeCount">0</span> Cups of Coffee</div>
+                        <div class="mt-4 text-[10px] text-slate-400">GENERATED BY CFO AUDIT</div>
+                    </div>
+                    
+                    <!-- 锯齿底部 -->
+                    <div class="absolute -bottom-2 left-0 right-0 h-4 bg-transparent" style="background: linear-gradient(45deg, transparent 33.333%, #fff 33.333%, #fff 66.667%, transparent 66.667%), linear-gradient(-45deg, transparent 33.333%, #fff 33.333%, #fff 66.667%, transparent 66.667%); background-size: 10px 20px; background-position: 0 10px;"></div>
+                </div>
+            </div>
+
+            <!-- Section 2: Macro Stats -->
+            <div class="md:col-span-8 space-y-6">
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="audit-card p-6 rounded-2xl border-l-4 border-blue-500">
+                        <div class="text-xs text-slate-400 uppercase font-bold">Total Burn / 总支出</div>
+                        <div class="text-3xl md:text-4xl font-bold text-slate-800 mt-2 font-mono">¥<span id="totalExp">0</span></div>
+                    </div>
+                    <div class="audit-card p-6 rounded-2xl border-l-4 border-purple-500">
+                        <div class="text-xs text-slate-400 uppercase font-bold">Midnight / 深夜(23-05点)</div>
+                        <div class="text-3xl md:text-4xl font-bold text-slate-800 mt-2 font-mono">¥<span id="nightExp">0</span></div>
+                    </div>
+                </div>
+
+                <div class="audit-card p-6 rounded-2xl">
+                    <h3 class="text-sm font-bold text-slate-700 mb-4 flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-slate-800"></span> 消费结构透视
+                    </h3>
+                    <div id="mainChart" style="width: 100%; height: 280px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Section 3: The List -->
+        <div class="audit-card rounded-2xl overflow-hidden">
+            <div class="px-6 py-4 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
+                <h3 class="font-bold text-slate-700 text-sm">Top 50 交易明细</h3>
+                <span class="text-xs text-slate-400 font-mono">SORT BY AMOUNT DESC</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left">
+                    <thead class="text-xs text-slate-400 uppercase bg-slate-50">
+                        <tr>
+                            <th class="px-6 py-3 font-medium">Date</th>
+                            <th class="px-6 py-3 font-medium">Tag</th>
+                            <th class="px-6 py-3 font-medium">Item</th>
+                            <th class="px-6 py-3 font-medium text-right">Value</th>
+                        </tr>
+                    </thead>
+                    <tbody id="txList" class="divide-y divide-slate-50"></tbody>
+                </table>
+            </div>
+        </div>
+        
+        <!-- Footer -->
+        <div class="text-center text-xs text-slate-400 mt-12 pb-8">
+            <p>Designed for the Disciplined Mind.</p>
+            <p class="mt-1">Disclaimer: Data processed locally. No server upload.</p>
+        </div>
+    </div>
+
+    <script>
+        // ================= 配置区域 =================
+        const CAFFEINE_KEYWORDS = [
+            '星巴克', '瑞幸', 'luckin', '霸王茶姬', '喜茶', '奈雪', '茶百道', '一点点', '蜜雪冰城', 
+            '库迪', 'cotti', 'manner', '咖啡', '奶茶', '茶颜悦色', '古茗', '益禾堂', 'coco', '都可', '星冰乐', '三顿半', '永璞'
+        ];
+        
+        const CATEGORY_MAP = {
+            '☕ 咖啡/奶茶': CAFFEINE_KEYWORDS,
+            '🍔 餐饮/外卖': ['饿了么', '美团', '麦当劳', '肯德基', '汉堡', '必胜客', '餐饮', '食堂', '菜', '朴朴', '超市', '便利'],
+            '🚗 交通/出行': ['打车', '滴滴', '高德', '曹操', '地铁', '公交', '火车', '机票', '携程', '去哪儿', '加油'],
+            '🛍️ 购物/IP': ['淘宝', '京东', '唯品会', '衣服', '饰品', '美妆', 'zara', 'ur', '优衣库', '耳环', '项链', '得物'],
+            '📚 知识/书籍': ['当当', '书', '课', '知识星球', '得到', '培训', '考试'],
+            '🏠 居住/杂项': ['房租', '电费', '水费', '物业', '联通', '移动', '电信', '宽带']
+        };
+
+        let transactions = [];
+
+        // ================= 演示模式 (Demo Mode) =================
+        function loadDemo() {
+            const demoData = [
+                { time: '2025-01-08 14:30:00', amount: 32.00, desc: '星巴克咖啡拿铁', type: '支出' },
+                { time: '2025-01-08 01:30:00', amount: 299.00, desc: 'ZARA打折季外套', type: '支出' },
+                { time: '2025-01-07 23:45:00', amount: 89.00, desc: '淘宝-网红耳环', type: '支出' },
+                { time: '2025-01-07 12:00:00', amount: 45.00, desc: '美团外卖-轻食沙拉', type: '支出' },
+                { time: '2025-01-06 09:00:00', amount: 15.00, desc: '瑞幸生椰拿铁', type: '支出' },
+                { time: '2025-01-05 20:00:00', amount: 1200.00, desc: '房租转账', type: '支出' },
+                { time: '2025-01-05 18:30:00', amount: 35.00, desc: '滴滴出行', type: '支出' },
+                { time: '2025-01-04 15:00:00', amount: 18.00, desc: '霸王茶姬伯牙绝弦', type: '支出' },
+                { time: '2025-01-03 23:10:00', amount: 128.00, desc: '京东图书-心理学教材', type: '支出' }
+            ];
+            // 生成更多随机数据让图表好看
+            for(let i=0; i<20; i++) {
+                demoData.push({
+                    time: `2025-01-0${(i%9)+1} 10:00:00`,
+                    amount: Math.floor(Math.random() * 50) + 10,
+                    desc: '日常便利店消费',
+                    type: '支出'
+                });
+            }
+            processData(demoData);
+        }
+
+        // ================= 核心逻辑 =================
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('fileInput');
+
+        dropZone.addEventListener('click', () => fileInput.click());
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('border-blue-500', 'bg-blue-50'); });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('border-blue-500', 'bg-blue-50'));
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-blue-500', 'bg-blue-50');
+            handleFiles(e.dataTransfer.files[0]);
+        });
+        fileInput.addEventListener('change', (e) => handleFiles(e.target.files[0]));
+
+        async function handleFiles(file) {
+            if (!file) return;
+            // 简单的加载动画
+            dropZone.innerHTML = '<div class="text-4xl animate-bounce mb-4">⚙️</div><h2 class="text-xl font-bold">正在审计数据...</h2>';
+            
+            setTimeout(async () => {
+                try {
+                    if (file.type === "application/pdf" || file.name.endsWith(".pdf")) {
+                        await parsePDF(file);
+                    } else {
+                        parseCSV(file);
+                    }
+                } catch (e) {
+                    alert("解析出错，请确认文件格式。");
+                    location.reload(); 
+                }
+            }, 500);
+        }
+
+        // PDF Logic
+        async function parsePDF(file) {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+            let fullText = "";
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                fullText += textContent.items.map(item => item.str).join(" ") + "\n";
+            }
+            // 增强的正则：兼容更多微信格式
+            const matches = [];
+            // 匹配日期+时间+任意字符+金额
+            const regex = /(\d{4}-\d{2}-\d{2})\s+\d{2}:\d{2}:\d{2}.*?支出(.*?)([\d,]+\.\d{2})/g;
+            let text = fullText.replace(/\s+/g, ' '); 
+            let match;
+            while ((match = regex.exec(text)) !== null) {
+                matches.push({
+                    time: match[1] + " 00:00:00",
+                    desc: match[2].trim(),
+                    amount: parseFloat(match[3].replace(/,/g, '')),
+                    type: '支出'
+                });
+            }
+            
+            if (matches.length === 0) {
+                // 尝试简单的日期+金额匹配作为后备
+                const fallbackRegex = /(\d{4}-\d{2}-\d{2}).*?([\d,]+\.\d{2})/g;
+                while ((match = fallbackRegex.exec(text)) !== null) {
+                    matches.push({
+                        time: match[1] + " 00:00:00",
+                        desc: "PDF导入支出",
+                        amount: parseFloat(match[2].replace(/,/g, '')),
+                        type: '支出'
+                    });
+                }
+            }
+            
+            if (matches.length > 0) processData(matches);
+            else { alert("未识别到数据，请上传微信账单原件。"); location.reload(); }
+        }
+
+        // CSV Logic
+        function parseCSV(file) {
+            const reader = new FileReader();
+            reader.readAsText(file, 'GBK');
+            reader.onload = (e) => {
+                let c = e.target.result;
+                if(!c.includes('记录时间') && !c.includes('交易时间')) {
+                    const r2 = new FileReader();
+                    r2.readAsText(file, 'UTF-8');
+                    r2.onload = (evt) => runPapa(evt.target.result);
+                } else runPapa(c);
+            };
+        }
+
+        function runPapa(content) {
+            const lines = content.split(/\r\n|\n/);
+            const idx = lines.findIndex(l => l.trim().startsWith('记录时间') || l.trim().startsWith('交易时间'));
+            const data = lines.slice(idx).join('\n');
+            Papa.parse(data, {
+                header: true,
+                skipEmptyLines: true,
+                complete: (res) => {
+                    const txs = res.data.map(r => ({
+                        time: r['记录时间'] || r['交易时间'],
+                        amount: parseFloat(r['金额'] || r['金额(元)']),
+                        type: r['收支类型'] || r['收/支'],
+                        desc: (r['商品说明']||'') + " " + (r['备注']||'') + " " + (r['分类']||'')
+                    }));
+                    processData(txs);
+                }
+            });
+        }
+
+        // Analysis
+        function getCategory(desc) {
+            desc = desc.toLowerCase();
+            for (let [cat, keywords] of Object.entries(CATEGORY_MAP)) {
+                if (keywords.some(kw => desc.includes(kw))) return cat;
+            }
+            return '📦 其他支出';
+        }
+
+        function processData(rawData) {
+            transactions = rawData.filter(i => !isNaN(i.amount) && i.type === '支出' && !i.desc.includes('退款') && !i.desc.includes('不计收支'))
+                .map(i => ({...i, category: getCategory(i.desc || '')}));
+            
+            renderDashboard();
+        }
+
+        function renderDashboard() {
+            document.getElementById('dashboard').classList.remove('hidden');
+            document.getElementById('upload-section').classList.add('hidden');
+            document.getElementById('reportDate').innerText = new Date().toLocaleDateString();
+
+            let total = 0, night = 0, coffee = 0, coffeeNum = 0;
+            let cats = {}, brands = {};
+
+            transactions.forEach(tx => {
+                total += tx.amount;
+                cats[tx.category] = (cats[tx.category] || 0) + tx.amount;
+                
+                // Coffee Logic
+                if (tx.category.includes('咖啡') || CAFFEINE_KEYWORDS.some(k => tx.desc.toLowerCase().includes(k))) {
+                    coffee += tx.amount;
+                    coffeeNum++;
+                    let b = CAFFEINE_KEYWORDS.find(k => tx.desc.toLowerCase().includes(k)) || '其他';
+                    brands[b] = (brands[b] || 0) + tx.amount;
+                }
+
+                // Night Logic
+                try {
+                    let h = new Date(tx.time.replace(/-/g, '/')).getHours();
+                    if (h >= 23 || h <= 4) night += tx.amount;
+                } catch(e) {}
+            });
+
+            // Fill UI
+            document.getElementById('totalExp').innerText = Math.round(total).toLocaleString();
+            document.getElementById('nightExp').innerText = Math.round(night).toLocaleString();
+            document.getElementById('coffeeTotal').innerText = Math.round(coffee).toLocaleString();
+            document.getElementById('coffeeCount').innerText = coffeeNum;
+
+            // Latte List
+            let cHtml = '';
+            Object.entries(brands).sort((a,b)=>b[1]-a[1]).slice(0,5).forEach(([b,v]) => {
+                cHtml += `
+                    <div class="flex justify-between border-b border-dashed border-slate-200 py-1">
+                        <span class="capitalize text-slate-600">${b}</span>
+                        <span class="font-bold">¥${Math.round(v)}</span>
+                    </div>`;
+            });
+            document.getElementById('coffeeList').innerHTML = cHtml || '<div class="text-center py-2 text-slate-400">本期无咖啡消费</div>';
+
+            // Chart
+            const chart = echarts.init(document.getElementById('mainChart'));
+            chart.setOption({
+                color: ['#3B82F6', '#8B5CF6', '#10B981', '#F59E0B', '#EF4444', '#64748B'],
+                tooltip: { trigger: 'item', formatter: '{b}: ¥{c} ({d}%)' },
+                series: [{
+                    type: 'pie', radius: ['40%', '70%'],
+                    itemStyle: { borderRadius: 5, borderColor: '#fff', borderWidth: 2 },
+                    label: { color: '#64748B' },
+                    data: Object.entries(cats).map(([k,v]) => ({value:Math.round(v), name:k.split(' ')[1]}))
+                }]
+            });
+            window.onresize = () => chart.resize();
+
+            // List
+            const tbody = document.getElementById('txList');
+            tbody.innerHTML = '';
+            transactions.sort((a,b)=>b.amount-a.amount).slice(0,50).forEach(tx => {
+                tbody.innerHTML += `
+                    <tr class="hover:bg-slate-50 transition">
+                        <td class="px-6 py-3 text-slate-500 font-mono text-xs">${tx.time.split(' ')[0]}</td>
+                        <td class="px-6 py-3"><span class="px-2 py-1 bg-white border border-slate-200 rounded text-xs text-slate-600">${tx.category.split(' ')[1]}</span></td>
+                        <td class="px-6 py-3 text-slate-700 truncate max-w-xs">${tx.desc}</td>
+                        <td class="px-6 py-3 text-right font-mono font-bold text-slate-900">¥${Math.round(tx.amount)}</td>
+                    </tr>`;
+            });
+        }
+    </script>
+</body>
+</html>
